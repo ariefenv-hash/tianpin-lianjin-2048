@@ -4,20 +4,20 @@ import type { Tile as TileModel } from '../game/logic';
 import type { GlassMode, EngineSnapshot } from '../glass/contracts';
 import type { GlassRuntime } from '../glass/runtime';
 import type { FusionPhase } from '../glass/fusion';
-import { compositeHex, onColor, sugarTint } from '../glass/hct';
+import { compositeHex, onColor, sugarTint, TILE_BASE } from '../glass/hct';
 import { alwaysFilter, dropAlwaysFilter } from '../glass/runtime';
 import { DessertIcon } from '../icons/DessertIcon';
 
 interface Props {
   tile: TileModel; r: number; c: number; cell: number; dpr: number;
   die: boolean; born: boolean; phase: FusionPhase;
-  offsetX: number; offsetY: number; scale: number;
+  offsetX: number; offsetY: number;
   mode: GlassMode; engine: EngineSnapshot; strength: number;
   active: boolean; runtime: GlassRuntime; reduced: boolean;
   hints: boolean; gain?: number; hero?: boolean;
 }
 
-export function Tile({ tile, r, c, cell, dpr, die, born, phase, offsetX, offsetY, scale,
+export function Tile({ tile, r, c, cell, dpr, die, born, phase, offsetX, offsetY,
   mode, engine, strength, active, runtime, reduced, hints, gain, hero = false }: Props) {
   const def = DESSERT_BY_ID[tile.id];
   const [filterUrl, setFilterUrl] = useState('');
@@ -45,12 +45,13 @@ export function Tile({ tile, r, c, cell, dpr, die, born, phase, offsetX, offsetY
 
   const url = filterUrl || heroUrl;
   const glassLayer = url && !die;
-  const alpha = mode === 'dessert' ? 0.34 : mode === 'liquid' ? 0.12 : 0.82;
-  const effectiveBg = compositeHex(def.color, alpha, '#EAF4FF');
+  const alpha = mode === 'dessert' ? 0.40 : mode === 'liquid' ? 0.16 : 0.82;
+  const effectiveBg = compositeHex(def.color, alpha, TILE_BASE);
   const ink = onColor(effectiveBg);
+  // 演出缩放一律由容器变量驱动，绝不写棋子 inline 尺寸（避免卸载后残留到静止态）
   const style: CSSProperties = {
     '--col': c, '--row': r,
-    '--dx': `${offsetX}px`, '--dy': `${offsetY}px`, '--s': scale,
+    '--dx': `${offsetX}px`, '--dy': `${offsetY}px`,
     '--tint': sugarTint(def.color, alpha, mode),
     '--ink': ink,
   } as CSSProperties;
@@ -67,11 +68,13 @@ export function Tile({ tile, r, c, cell, dpr, die, born, phase, offsetX, offsetY
           }} />
         )}
         <div className="tlj-tile-content">
-          <DessertIcon id={tile.id} color={ink} size={Math.max(24, Math.min(38, cell * 0.44))} />
+          <DessertIcon id={tile.id} color={ink} size={Math.max(22, Math.min(36, cell * 0.42))} />
           <span className="tlj-tile-name">{def.name}</span>
         </div>
         {tile.purity > 1 && <span className="tlj-purity" aria-label={`提纯 ${tile.purity} 级`}>×{tile.purity}</span>}
         {hints && gain !== undefined && gain > 0 && <span className="tlj-gain">+{gain}</span>}
+        {/* ④ 诞生强调：纯色扩散环，无渐变、无伪高光 */}
+        {born && phase === 'settle' && <span className="tlj-birth-ring" aria-hidden="true" />}
       </div>
     </div>
   );

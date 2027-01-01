@@ -59,7 +59,7 @@ export function BackgroundCanvas({ color, texture, density, fineLines, reduced }
         const g = ctx.createRadialGradient(b.x * W, b.y * H, 0, b.x * W, b.y * H, b.r * Math.max(W, H) * 0.6);
         const halo = ['#DCD9FF', '#BFE9FF', '#FFD9EC'][i];
         const tint = hexToRgb(halo);
-        g.addColorStop(0, `rgba(${tint.r},${tint.g},${tint.b},${b.a * 0.72})`);
+        g.addColorStop(0, `rgba(${tint.r},${tint.g},${tint.b},${b.a * 0.52})`);
         g.addColorStop(1, 'rgba(255,255,255,0)');
         ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
       }
@@ -67,11 +67,11 @@ export function BackgroundCanvas({ color, texture, density, fineLines, reduced }
       if (fine) {
         ctx.save();
         ctx.lineWidth = 1.15;
-        ctx.strokeStyle = 'rgba(255,255,255,0.78)';
+        ctx.strokeStyle = 'rgba(255,255,255,0.72)';
         const cx = W / 2, cy = H / 2;
         const t = red ? 0 : now * 0.00004;
         if (tex === 'arcs') {
-          const count = Math.round(16 * den);
+          const count = Math.round(11 * den);
           for (let i = 1; i <= count; i++) {
             ctx.beginPath();
             const r = (i / count) * Math.max(W, H) * 0.72;
@@ -79,7 +79,7 @@ export function BackgroundCanvas({ color, texture, density, fineLines, reduced }
             ctx.stroke();
           }
         } else if (tex === 'grid') {
-          const gap = Math.max(20, 44 / den);
+          const gap = Math.max(24, 52 / den);
           ctx.beginPath();
           for (let x = gap / 2; x < W; x += gap) { ctx.moveTo(x, 0); ctx.lineTo(x, H); }
           for (let y = gap / 2; y < H; y += gap) { ctx.moveTo(0, y); ctx.lineTo(W, y); }
@@ -88,7 +88,7 @@ export function BackgroundCanvas({ color, texture, density, fineLines, reduced }
             ctx.beginPath(); ctx.arc(x, y, 2.2, 0, Math.PI * 2); ctx.fillStyle = 'rgba(255,255,255,0.9)'; ctx.fill();
           }
         } else {
-          const count = Math.round(20 * den);
+          const count = Math.round(14 * den);
           for (let i = 0; i < count; i++) {
             ctx.beginPath();
             for (let x = 0; x <= W; x += 8) {

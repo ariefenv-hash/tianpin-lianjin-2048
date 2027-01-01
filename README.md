@@ -108,12 +108,33 @@ NODE_PATH=<playwright 全局 node_modules> node scripts/verify-browser.cjs http:
 | --- | --- |
 | `npm test`（Vitest） | 20/20 通过 |
 | `npx tsc --noEmit` | 0 类型报错 |
-| `npm run build` | 2324 模块（真源组件全量接入），JS 412.2 kB / CSS 29.24 kB |
-| 浏览器验收（390×844 DPR2 + 1280×900，Chromium） | **26/26 通过**；棋子↔凹槽中心差 **0.000px**、最低对比度 **9.07:1**、零 console/pageerror/requestfailed |
+| `npm run build` | 2324 模块，JS 413.40 kB / CSS 30.67 kB |
+| 浏览器验收（390×844 DPR2 + 1280×900，Chromium） | **35/35 通过**；棋子↔凹槽中心/尺寸差 **0.000px**、最低对比度 **6.98:1**、任意帧无 die+born 同格叠加、零 console/pageerror/requestfailed |
 | 高清 PNG 矩阵 | 主界面静止 / 融合中 / 设置弹窗 / 三态对照（哑光·清玻璃·甜品）/ 桌面 1280 |
 | `gh-pages` 逐 blob sha | 4 个产物与本地 `dist` 逐字节一致，Pages `built` |
 
 **未测范围（如实标注）**：WebKit / Firefox 内核未安装，Safari / Firefox 的 SVG-in-backdrop-filter 降级走 CSS 毛玻璃分支已实现但未实机复核；真机 GPU 帧率、触控弹簧手感、`prefers-reduced-motion` 实机观感需人工体验确认。本沙盒出口直抓 `*.github.io` 返回 403（出口策略），线上终态以 Pages 构建状态 + git tree 逐 blob 核验为准，不等同人工浏览器打开页面。
+
+
+## R3 · 视图修复与合成动画提升（2027-01-01）
+
+真机截图暴露的「棋子偏小、文字重复、大小不一」逐帧复现后定位到 5 个真问题，全部修复；`src/game/` 零改动。
+
+| 症状 | 根因 | 修法 |
+| --- | --- | --- |
+| 静止棋子比凹槽小一圈 | `springFrames` 的 rAF 把 `--s` 写进棋子 inline，动画结束 DOM 节点按 uid 复用、inline 缩放永久残留（实测 0.8249 → 77px 变 62px）；且 rAF 与 `transition: transform` 互相追赶，弹簧失真 | 演出缩放全部改为**容器变量** `--die-s` / `--born-s` / `--sx` / `--sy`，rAF 只写 `.tlj-board`；settle/collapse 关 transition；结束 `resetVars()` 统一归位 |
+| 同格两颗棋子、文字重复 | settle 拍 die 仍 `opacity:1`，且 `idle` 过渡帧早于父组件清空 `anim` 一帧，CSS 隐藏规则覆盖不到 idle | die 在 collapse 淡出塌缩、settle/idle 强制 `visibility:hidden`；`viewsOf(state, phase==='idle' ? null : anim)`；rAF 采样断言任意帧「同格 die+born 同时可见 = 0」 |
+| 棋子边缘出现文字重影/翻转副本 | 折射层 `z-index:2` 压在内容之上，`backdrop-filter` 把同棋子的图标与文字当 backdrop 采样并位移 | 折射层移到内容之下（`z-index:0`），backdrop 只采样棋盘与背景细线；中心幅值仍 0，边缘弯曲网格，内容恒锐利 |
+| 滑近像瞬移、桥画歪 | `left/top` 无过渡；`FusionLayer` 用 `size/4` 而非 `gridMetrics` | 给 `left/top` 加 140ms 同曲线过渡；桥改由 `gridMetrics` + `cellLeft/cellTop` 求格心，半径按真实 cell |
+| 验收漏检尺寸差 / 采样时机 | 旧脚本只测中心差、只等 360ms，pulse 采样点错过 collapse | 断言含 `dw/dh`；等待 560ms；新增 rAF 逐帧采样器，4 拍、叠加、光环、细颈、脉冲峰值、cap 全部硬门禁 |
+
+**动画提升**：时间线 300→380ms（140/230/300/380，每拍 ≥70ms）；① 滑近为真实位移 + 沿运动轴 1.05 惯性拉伸；② 细颈按 C1 权重渐入（`--neck`），桥色由两源色过渡到结果色；③ 双核收拢塌缩，同拍触发 `UnionPulse` 软化脉冲；④ 解析解二阶阻尼弹簧（`response 34 / damping 0.78`，在回弹拍内收敛到 1）+ 纯色扩散诞生光环 + `+N` 上浮淡出。静止立即归还折射名额。
+
+**其他修法**：`onColor()` 从固定亮度阈值改为 WCAG 黑/白择高（中等底色不再误判白字，最低对比度 6.98:1）；`--tlj-base` 与 `:root` 单一真值供验收脚本读取；背景色场降 tone/提彩度、弧线数量 16→11、光晕收敛，棋盘底板略提不透明度压住背后细线。
+
+**自检**：`npm test` 20/20 · `tsc --noEmit` 0 错 · `npm run build` 通过 · 浏览器 **35/35**（含 248+ 帧 rAF 采样、几何 0.000px、零 console error）。新增 `tlj-R3-搭桥演出-390.png` / `tlj-R3-诞生回弹-390.png` 两张演出帧截图。
+
+截图里顶栏与控制栏不可见属相册查看器裁切：DOM 探针在 390/1280 两档均确认 `.tlj-topbar` / `.tlj-controls` / `.tlj-tip` 正常渲染，页面本身无缺失。
 
 ## 持久化与降级
 

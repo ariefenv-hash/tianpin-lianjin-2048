@@ -37,9 +37,9 @@ export const REFRACTION_LAYER_POLICY = {
   trackReadabilityException: 'saturate(1.18)',
 } as const;
 
-/** 融合演出的 4 拍时长（ms），总时长 300ms */
+/** 融合演出 4 拍时长（ms）：每拍 ≥70ms，真机上肉眼可辨，总 380ms */
 export const FUSION_TIMELINE = {
-  approach: 130, bridge: 190, collapse: 250, settle: 300,
+  approach: 140, bridge: 230, collapse: 300, settle: 380,
 } as const;
 
 export type GlassEngine = 'svg' | 'css';

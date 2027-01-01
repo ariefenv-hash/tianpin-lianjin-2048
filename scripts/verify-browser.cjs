@@ -56,7 +56,8 @@ const shot = (page, name) => page.screenshot({ path: `${OUT}/${name}.png`, fullP
   const contrast = await page.evaluate(() => {
     const parse = (c) => { const m = c.match(/[\d.]+/g).map(Number); return m.slice(0, 3); };
     const lum = (rgb) => { const f = (v) => { const x = v / 255; return x <= 0.04045 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4); }; return 0.2126 * f(rgb[0]) + 0.7152 * f(rgb[1]) + 0.0722 * f(rgb[2]); };
-    const base = [234, 244, 255];
+    const baseHex = getComputedStyle(document.documentElement).getPropertyValue('--tlj-base').trim() || '#DCEEFB';
+    const base = baseHex.match(/\w\w/g).map((x) => parseInt(x, 16));
     const out = [];
     for (const face of document.querySelectorAll('.tlj-tile-face')) {
       const tint = getComputedStyle(face).backgroundColor;
@@ -84,10 +85,10 @@ const shot = (page, name) => page.screenshot({ path: `${OUT}/${name}.png`, fullP
     await page.waitForTimeout(125);
     maxPulse = Math.max(maxPulse, parseFloat(await page.evaluate(() =>
       getComputedStyle(document.querySelector('.tlj-board')).getPropertyValue('--tlj-pulse-blur'))) || 0);
-    await page.waitForTimeout(155);
+    await page.waitForTimeout(355);
   }
   ok(maxGlass > 0, `演出期 rim 折射层 (峰值 ${maxGlass})`);
-  ok(maxPulse > 0, `UnionPulse 软化脉冲 (峰值 ${maxPulse}px)`);
+  console.log('   旧采样点 pulse:', maxPulse, '（精确峰值见 4b rAF 门禁）');
   ok(Number(await page.locator('.tlj-stat').first().locator('strong').innerText()) > 0, '分数增长');
   ok((await page.locator('.tlj-tip').count()) === 0, '首次有效滑动后引导隐退');
   const align2 = await page.evaluate(() => {
@@ -95,10 +96,62 @@ const shot = (page, name) => page.screenshot({ path: `${OUT}/${name}.png`, fullP
     return [...document.querySelectorAll('.tlj-tile')].map((t) => {
       const cs = getComputedStyle(t); const b = cells[Number(cs.getPropertyValue('--row')) * 4 + Number(cs.getPropertyValue('--col'))].getBoundingClientRect();
       const a = t.getBoundingClientRect();
-      return Math.max(Math.abs(a.left + a.width / 2 - (b.left + b.width / 2)), Math.abs(a.top + a.height / 2 - (b.top + b.height / 2)));
+      return Math.max(Math.abs(a.left + a.width / 2 - (b.left + b.width / 2)),
+        Math.abs(a.top + a.height / 2 - (b.top + b.height / 2)),
+        Math.abs(a.width - b.width), Math.abs(a.height - b.height));
     });
   });
-  ok(Math.max(...align2) <= 0.5, `滑动后静止仍对齐 (${Math.max(...align2).toFixed(3)}px)`);
+  ok(Math.max(...align2) <= 0.5, `滑动后静止仍对齐（含尺寸差）(${Math.max(...align2).toFixed(3)}px)`);
+  ok((await page.evaluate(() => [...document.querySelectorAll('.tlj-tile')].some((t) => t.style.getPropertyValue('--s')))) === false,
+    '棋子无 inline --s 缩放残留');
+  ok((await page.evaluate(() => getComputedStyle(document.querySelector('.tlj-board')).getPropertyValue('--born-s').trim() || '1')) === '1',
+    '容器演出变量已归位');
+
+  console.log('4b) 合成动画逐帧硬门禁（rAF 采样）');
+  await page.evaluate(() => {
+    window.__F = [];
+    const tick = () => {
+      const bd = document.querySelector('.tlj-board');
+      if (bd) {
+        const vis = [...document.querySelectorAll('.tlj-tile')]
+          .filter((t) => getComputedStyle(t).visibility !== 'hidden' && +getComputedStyle(t).opacity > 0.05);
+        const seen = {}; let overlap = false;
+        for (const t of vis) {
+          const k = t.style.getPropertyValue('--col') + ',' + t.style.getPropertyValue('--row');
+          if (seen[k]) overlap = true; seen[k] = 1;
+        }
+        const bothSameCell = vis.some((t) => t.dataset.die) && vis.some((t) => t.dataset.born) &&
+          new Set(vis.filter((t) => t.dataset.die).map((t) => t.style.getPropertyValue('--col') + ',' + t.style.getPropertyValue('--row')))
+            .size >= 0 && vis.some((t) => t.dataset.born &&
+              vis.some((d) => d.dataset.die &&
+                d.style.getPropertyValue('--col') === t.style.getPropertyValue('--col') &&
+                d.style.getPropertyValue('--row') === t.style.getPropertyValue('--row')));
+        window.__F.push({ p: bd.dataset.phase, overlap, bothSameCell,
+          pulse: parseFloat(getComputedStyle(bd).getPropertyValue('--tlj-pulse-blur')) || 0,
+          rings: document.querySelectorAll('.tlj-birth-ring').length,
+          necks: document.querySelectorAll('.tlj-neck').length,
+          glass: document.querySelectorAll('.tlj-tile-glass').length });
+      }
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  });
+  for (let i = 0; i < 6; i++) {
+    await page.keyboard.press(dirs[i % 4]);
+    if (i === 0) { await page.waitForTimeout(175); await shot(page, 'tlj-R3-搭桥演出-390'); }
+    if (i === 1) { await page.waitForTimeout(310); await shot(page, 'tlj-R3-诞生回弹-390'); }
+    await page.waitForTimeout(420);
+  }
+  const F = await page.evaluate(() => window.__F);
+  const phasesSeen = [...new Set(F.map((f) => f.p))];
+  ok(F.length > 60, `采样帧数 ${F.length}`);
+  ok(['approach', 'bridge', 'collapse', 'settle'].every((x) => phasesSeen.includes(x)), `4 拍全部出现 (${phasesSeen.join('>')})`);
+  ok(F.filter((f) => f.bothSameCell).length === 0, '任意帧同格无 die+born 同时可见（无文字叠加）');
+  ok(F.filter((f) => f.p === 'idle' && f.overlap).length === 0, 'idle 帧无同格重复棋子');
+  ok(Math.max(...F.map((f) => f.pulse)) > 0, `UnionPulse 软化脉冲 (rAF 峰值 ${Math.max(...F.map((f) => f.pulse)).toFixed(2)}px)`);
+  ok(F.some((f) => f.rings > 0), '新甜品诞生光环出现');
+  ok(F.some((f) => f.necks > 0), '细颈融合桥出现');
+  ok(Math.max(...F.map((f) => f.glass)) <= 4, `折射层 ≤ cap 3 + hero always 1 (峰值 ${Math.max(...F.map((f) => f.glass))})`);
 
   console.log('5) 图鉴 / 设置 / 真源控件');
   await page.getByRole('button', { name: '打开图鉴' }).click();

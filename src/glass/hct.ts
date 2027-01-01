@@ -54,8 +54,8 @@ export function ambientColor(hex: string, toneLift = 0.28): string {
   const x = toHct(hex);
   const base = 208;
   const dh = ((x.h - base + 540) % 360) - 180;
-  return hctToHex({ h: (base + dh * 0.16 + 360) % 360,
-    c: Math.min(0.13, x.c * 0.20), t: Math.min(0.955, 0.925 + toneLift * 0.05) });
+  return hctToHex({ h: (base + dh * 0.20 + 360) % 360,
+    c: Math.min(0.18, x.c * 0.26), t: Math.min(0.925, 0.865 + toneLift * 0.10) });
 }
 /** 甜品玻璃糖色：纯色 + alpha，绝不写渐变 */
 export function sugarTint(hex: string, alpha: number, mode: 'dessert' | 'liquid' | 'matte'): string {
@@ -69,9 +69,15 @@ export function relativeLuminance(hex: string): number {
   const f = (v: number) => { const x = v / 255; return x <= 0.04045 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4); };
   return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
 }
-/** 文字对比度护栏：始终在深墨 / 近白之间二选一 */
+/** 棋子实际底色基底（与 :root --tlj-base 单一真值；验收脚本读同一变量） */
+export const TILE_BASE = '#DCEEFB';
+/** 文字对比度护栏：按 WCAG 在深墨 / 近白之间择高，不用固定亮度阈值（中等底色会误判白字） */
 export function onColor(hex: string): string {
-  return relativeLuminance(hex) > 0.52 ? '#3B2E28' : '#FFF9F2';
+  const dark = '#3B2E28', light = '#FFF9F2';
+  const L = relativeLuminance(hex);
+  const cDark = (L + 0.05) / (relativeLuminance(dark) + 0.05);
+  const cLight = (relativeLuminance(light) + 0.05) / (L + 0.05);
+  return cDark >= cLight ? dark : light;
 }
 export function contrastRatio(a: string, b: string): number {
   const la = relativeLuminance(a), lb = relativeLuminance(b);

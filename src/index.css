@@ -4,6 +4,7 @@
   --tlj-ink: #23323C;
   --tlj-ink-soft: #5B7484;
   --tlj-paper: #EAF4FF;
+  --tlj-base: #DCEEFB;
   --tlj-line: rgba(255, 255, 255, 0.55);
   --tlj-radius: 18px;
   font-family: system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", "WenQuanYi Micro Hei", sans-serif;
@@ -63,7 +64,7 @@ button:disabled { opacity: 0.42; cursor: default; }
 .tlj-board-wrap { width: 100%; max-width: 430px; margin: 0 auto; aspect-ratio: 1; }
 .tlj-board {
   width: 100%; height: 100%; position: relative; border-radius: 26px;
-  background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.55);
+  background: rgba(255, 255, 255, 0.15); border: 1px solid rgba(255, 255, 255, 0.62);
   box-shadow: 0 12px 38px rgba(38, 78, 104, 0.10);
   touch-action: none; overflow: hidden;
 }
@@ -80,11 +81,24 @@ button:disabled { opacity: 0.42; cursor: default; }
   position: absolute; width: var(--cell); height: var(--cell);
   left: calc(var(--pad) + var(--col) * var(--cell) + var(--col) * var(--gap));
   top: calc(var(--pad) + var(--row) * var(--cell) + var(--row) * var(--gap));
-  transform: translate(var(--dx, 0px), var(--dy, 0px)) scale(var(--s, 1));
-  transition: transform 130ms cubic-bezier(0.22, 1, 0.36, 1);
-  will-change: transform;
+  transform: translate(var(--dx, 0px), var(--dy, 0px)) scale(var(--s, 1)) scale(var(--sx, 1), var(--sy, 1));
+  transition: left 140ms cubic-bezier(0.22, 1, 0.36, 1),
+              top 140ms cubic-bezier(0.22, 1, 0.36, 1),
+              transform 140ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform, left, top;
 }
-.tlj-tile[data-die] { z-index: 3; }
+/* 演出缩放只由容器变量驱动：rAF 与 React 重渲互不覆盖，静止态无残留 */
+.tlj-tile[data-die] { z-index: 3; transform: translate(var(--dx, 0px), var(--dy, 0px)) scale(var(--die-s, 1)); opacity: var(--die-o, 1); }
+.tlj-tile[data-born] { transform: translate(var(--dx, 0px), var(--dy, 0px)) scale(var(--born-s, 1)); }
+.tlj-board[data-phase="collapse"] .tlj-tile[data-die],
+.tlj-board[data-phase="settle"] .tlj-tile { transition: none; }
+/* 新甜品只在回弹拍出现；源棋子在回弹拍彻底退场 → 同格永不双层文字 */
+.tlj-board[data-phase="approach"] .tlj-tile[data-born],
+.tlj-board[data-phase="bridge"] .tlj-tile[data-born],
+.tlj-board[data-phase="collapse"] .tlj-tile[data-born] { opacity: 0; visibility: hidden; }
+.tlj-board[data-phase="settle"] .tlj-tile[data-die],
+.tlj-board[data-phase="idle"] .tlj-tile[data-die] { opacity: 0; visibility: hidden; }
+.tlj-fusion .tlj-neck { opacity: var(--neck, 1); }
 .tlj-tile-face {
   position: relative; width: 100%; height: 100%; border-radius: var(--tlj-radius);
   background: var(--tint);
@@ -93,18 +107,40 @@ button:disabled { opacity: 0.42; cursor: default; }
               0 3px 14px rgba(30, 64, 88, 0.12);
   display: grid; place-items: center; overflow: hidden;
 }
-/* 玻璃层压内容之上：rim 中心幅值恒 0，文字与图标锐利 */
-.tlj-tile-glass { position: absolute; inset: 0; z-index: 2; border-radius: var(--tlj-radius); pointer-events: none; }
+/* 折射层置于内容之下：backdrop 只采样棋盘/背景细线，绝不采样棋子文字与图标。
+   rim 中心幅值恒 0，边缘弯曲背景网格，中心文字与图标始终锐利、无重影 */
+.tlj-tile-glass { position: absolute; inset: 0; z-index: 0; border-radius: var(--tlj-radius); pointer-events: none; }
 .tlj-tile-content { position: relative; z-index: 1; display: flex; flex-direction: column; align-items: center; gap: 1px; color: var(--ink); }
-.tlj-tile-name { font-size: clamp(9px, 2.7vw, 12px); font-weight: 700; letter-spacing: 0.5px; white-space: nowrap; }
+.tlj-tile-name {
+  font-size: clamp(9px, calc(var(--cell) * 0.155), 12px);
+  font-weight: 700; letter-spacing: 0.4px; white-space: nowrap;
+  max-width: 100%; overflow: hidden; text-overflow: clip;
+}
+.tlj-tile-content { max-width: 100%; overflow: hidden; }
 .tlj-purity {
   position: absolute; z-index: 3; top: 6px; right: 7px; font-size: 10px; font-weight: 800;
   padding: 1px 6px; border-radius: 999px; background: rgba(255, 255, 255, 0.42);
   border: 1px solid rgba(255, 255, 255, 0.8); color: var(--ink);
 }
 .tlj-gain {
-  position: absolute; z-index: 3; bottom: 4px; font-size: 11px; font-weight: 800;
-  color: var(--ink); background: rgba(255, 255, 255, 0.42); border-radius: 8px; padding: 0 5px;
+  position: absolute; z-index: 3; left: 50%; bottom: 5px; transform: translateX(-50%);
+  font-size: 10.5px; font-weight: 800; white-space: nowrap;
+  color: var(--ink); background: rgba(255, 255, 255, 0.52); border-radius: 8px; padding: 0 5px;
+  animation: tlj-gain-up 480ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@keyframes tlj-gain-up {
+  0% { opacity: 0; transform: translate(-50%, 6px); }
+  35% { opacity: 1; }
+  100% { opacity: 0; transform: translate(-50%, -12px); }
+}
+.tlj-birth-ring {
+  position: absolute; inset: 0; z-index: 2; border-radius: var(--tlj-radius);
+  border: 2px solid var(--ink); pointer-events: none; opacity: 0;
+  animation: tlj-birth 380ms cubic-bezier(0.05, 0.7, 0.1, 1) both;
+}
+@keyframes tlj-birth {
+  0% { opacity: 0.62; transform: scale(0.94); }
+  100% { opacity: 0; transform: scale(1.22); }
 }
 .tlj-fusion { position: absolute; inset: 0; z-index: 4; pointer-events: none; }
 .tlj-over {
@@ -193,5 +229,5 @@ button:disabled { opacity: 0.42; cursor: default; }
   .tlj-highest { flex: 1 1 100%; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .tlj-tile, .tlj-ctrl, .tlj-tip { transition: none !important; animation: none !important; }
+  .tlj-tile, .tlj-ctrl, .tlj-tip, .tlj-birth-ring, .tlj-gain { transition: none !important; animation: none !important; }
 }
