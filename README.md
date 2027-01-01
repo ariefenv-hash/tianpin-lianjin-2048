@@ -76,6 +76,30 @@ npm run preview
 
 产物可直接放到 GitHub Pages 的任意子路径（`base: './'`，全部资源相对化）。
 
+**线上站点**：https://ariefenv-hash.github.io/tianpin-lianjin-2048/ （`gh-pages` / root，含 `.nojekyll`）
+
+浏览器验收（可选，需 Playwright + Chromium）：
+
+```bash
+npm run build
+python3 -m http.server 8931 --directory ..
+NODE_PATH=<playwright 全局 node_modules> node scripts/verify-browser.cjs http://127.0.0.1:8931/tianpin-lianjin-2048/dist/
+```
+
+覆盖初始渲染、连续滑动合体、演出期活跃 rim 折射与 cap ≤3、UnionPulse 软化脉冲、图鉴/设置、三态切换、pressOnly 与撤回、零 console error。
+
+### 自检结果（2027-01-01）
+
+| 项 | 结果 |
+| --- | --- |
+| `npm test`（Vitest） | 20/20 通过 |
+| `npx tsc --noEmit` | 0 类型报错 |
+| `npm run build` | 51 模块，JS 264.16 kB / CSS 9.22 kB |
+| 浏览器验收（390×844, DPR2, Chromium） | 25/25 通过，零 console/pageerror/requestfailed |
+| `gh-pages` 逐 blob sha | 4 个产物与本地 `dist` 逐字节一致，Pages `built` |
+
+**未测范围（如实标注）**：WebKit / Firefox 内核未安装，Safari / Firefox 的 SVG-in-backdrop-filter 降级走 CSS 毛玻璃分支已实现但未实机复核；真机 GPU 帧率、触控弹簧手感、`prefers-reduced-motion` 实机观感需人工体验确认。本沙盒出口直抓 `*.github.io` 返回 403（出口策略），线上终态以 Pages 构建状态 + git tree 逐 blob 核验为准，不等同人工浏览器打开页面。
+
 ## 持久化与降级
 
 - `localStorage`：`tlj.best`（最高分）、`tlj.settings`（设置）、`tlj.seen`（首次引导）。
