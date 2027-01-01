@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react';
 import type { Dir, GameState, MoveAnim, Pos, Tile as TileModel } from '../game/logic';
 import { FUSION_TIMELINE, type EngineSnapshot, type GlassMode } from '../glass/contracts';
 import { unionPulse, type FusionPhase } from '../glass/fusion';
@@ -6,6 +6,8 @@ import { FLEX_SPEC, springFrames } from '../glass/spring';
 import { GlassRuntime } from '../glass/runtime';
 import { Tile } from './Tile';
 import { FusionLayer } from './FusionLayer';
+import { gridMetrics, BOARD_GAP, BOARD_PADDING } from '../glass/metrics';
+import { highestDessert } from '../game/logic';
 
 interface View { tile: TileModel; from: Pos | null; to: Pos; die: boolean; born: boolean }
 interface Props {
@@ -14,7 +16,7 @@ interface Props {
   reduced: boolean; hints: boolean; runtime: GlassRuntime;
   onMove: (d: Dir) => void; onAnimEnd: () => void;
 }
-const SPACING = 10;
+const SPACING = BOARD_GAP;
 
 function viewsOf(state: GameState, anim: MoveAnim | null): View[] {
   if (anim) return anim.tiles.map((t) => ({ tile: t.tile, from: t.from, to: t.to, die: t.die, born: t.born }));
@@ -33,7 +35,8 @@ export function Board({ state, anim, mode, engine, strength, reduced, hints, run
   const [phase, setPhase] = useState<FusionPhase>('idle');
   const [slid, setSlid] = useState(false);
   const dpr = typeof window === 'undefined' ? 1 : Math.min(2.5, window.devicePixelRatio || 1);
-  const cell = size > 0 ? size / 4 - 10 : 72;
+  const metrics = gridMetrics(size);
+  const cell = metrics.cell > 0 ? metrics.cell : 72;
 
   useEffect(() => {
     const el = boardRef.current; if (!el) return;
@@ -91,6 +94,12 @@ export function Board({ state, anim, mode, engine, strength, reduced, hints, run
   }, [anim, reduced, runtime, onAnimEnd]);
 
   const views = useMemo(() => viewsOf(state, anim), [state, anim]);
+  const heroUid = useMemo(() => {
+    const hid = highestDessert(state.board);
+    let uid = -1;
+    for (const v of views) if (v.tile.id === hid && !v.die) uid = v.tile.uid;
+    return uid;
+  }, [state.board, views]);
   const gains = useMemo(() => {
     const m = new Map<number, number>();
     anim?.fusions.forEach((f) => m.set(f.result.uid, f.gained));
@@ -141,9 +150,13 @@ export function Board({ state, anim, mode, engine, strength, reduced, hints, run
   return (
     <div className="tlj-board-wrap">
       <div ref={boardRef} className="tlj-board" onPointerDown={down} onPointerUp={up} onPointerCancel={() => { pointer.current = null; }}
-        data-phase={phase} aria-label="甜品炼金 4×4 棋盘" role="application">
+        data-phase={phase} aria-label="甜品炼金 4×4 棋盘" role="application"
+         style={{ '--pad': `${BOARD_PADDING}px`, '--gap': `${BOARD_GAP}px`, '--cell': `${cell}px` } as CSSProperties}>
         <div className="tlj-grid" aria-hidden="true">
-          {Array.from({ length: 16 }, (_, i) => <div className="tlj-cell" key={i} />)}
+          {Array.from({ length: 16 }, (_, i) => (
+            <div className="tlj-cell" key={i} data-cell={i}
+              style={{ '--col': i % 4, '--row': Math.floor(i / 4) } as CSSProperties} />
+          ))}
         </div>
         <div className="tlj-tiles">
           {views.map((v) => {
@@ -160,7 +173,8 @@ export function Board({ state, anim, mode, engine, strength, reduced, hints, run
               <Tile key={v.tile.uid} tile={v.tile} r={pos[0]} c={pos[1]} cell={cell} dpr={dpr}
                 die={v.die} born={v.born} phase={phase} offsetX={ox} offsetY={oy} scale={scale}
                 mode={mode} engine={engine} strength={strength} active={activeSet.has(v.tile.uid)}
-                runtime={runtime} reduced={reduced} hints={hints} gain={gains.get(v.tile.uid)} />
+                runtime={runtime} reduced={reduced} hints={hints} gain={gains.get(v.tile.uid)}
+                hero={v.tile.uid === heroUid} />
             );
           })}
         </div>

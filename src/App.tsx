@@ -11,6 +11,8 @@ import { OnboardingTip } from './components/OnboardingTip';
 import { detectEngine, prefersReducedMotion, prefersReducedTransparency } from './glass/contracts';
 import { GlassRuntime } from './glass/runtime';
 import { playPop } from './audio';
+import { LiquidGlassScope } from './lab/glass/LiquidGlassScope';
+import { LAB_DESSERT, LAB_THEME } from './lab/adapter';
 
 const BEST_KEY = 'tlj.best';
 const SET_KEY = 'tlj.settings';
@@ -73,6 +75,8 @@ export default function App() {
   const color = DESSERT_BY_ID[highest].color;
 
   return (
+    <LiquidGlassScope className="tlj-scope" theme={LAB_THEME} material={mode}
+      dessert={{ ...LAB_DESSERT, thickness: settings.refraction }}>
     <div className="tlj-app" data-mode={mode}>
       <BackgroundCanvas color={color} texture={settings.texture} density={settings.density}
         fineLines={settings.fineLines} reduced={reduced} />
@@ -95,5 +99,6 @@ export default function App() {
       <SettingsSheet open={sheet} settings={settings} onChange={setSettings} onClose={() => setSheet(false)}
         engine={engine} reduced={reduced} />
     </div>
+    </LiquidGlassScope>
   );
 }

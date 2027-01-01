@@ -57,16 +57,17 @@ export function BackgroundCanvas({ color, texture, density, fineLines, reduced }
         if (b.x < 0.1 || b.x > 0.9) b.dx *= -1;
         if (b.y < 0.1 || b.y > 0.9) b.dy *= -1;
         const g = ctx.createRadialGradient(b.x * W, b.y * H, 0, b.x * W, b.y * H, b.r * Math.max(W, H) * 0.6);
-        const tint = hexToRgb(ambientColor(target.current, 0.06 + i * 0.05));
-        g.addColorStop(0, `rgba(${tint.r},${tint.g},${tint.b},${b.a * 0.5})`);
+        const halo = ['#DCD9FF', '#BFE9FF', '#FFD9EC'][i];
+        const tint = hexToRgb(halo);
+        g.addColorStop(0, `rgba(${tint.r},${tint.g},${tint.b},${b.a * 0.72})`);
         g.addColorStop(1, 'rgba(255,255,255,0)');
         ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
       }
       // 表层清晰几何细线：极细、克制、低透明度
       if (fine) {
         ctx.save();
-        ctx.lineWidth = 0.8;
-        ctx.strokeStyle = 'rgba(70,54,44,0.13)';
+        ctx.lineWidth = 1.15;
+        ctx.strokeStyle = 'rgba(255,255,255,0.78)';
         const cx = W / 2, cy = H / 2;
         const t = red ? 0 : now * 0.00004;
         if (tex === 'arcs') {
@@ -79,9 +80,12 @@ export function BackgroundCanvas({ color, texture, density, fineLines, reduced }
           }
         } else if (tex === 'grid') {
           const gap = Math.max(20, 44 / den);
-          const R = 2.1;
+          ctx.beginPath();
+          for (let x = gap / 2; x < W; x += gap) { ctx.moveTo(x, 0); ctx.lineTo(x, H); }
+          for (let y = gap / 2; y < H; y += gap) { ctx.moveTo(0, y); ctx.lineTo(W, y); }
+          ctx.stroke();
           for (let y = gap / 2; y < H; y += gap) for (let x = gap / 2; x < W; x += gap) {
-            ctx.beginPath(); ctx.arc(x + Math.sin(t * 8 + y * 0.01) * 1.4, y, R, 0, Math.PI * 2); ctx.stroke();
+            ctx.beginPath(); ctx.arc(x, y, 2.2, 0, Math.PI * 2); ctx.fillStyle = 'rgba(255,255,255,0.9)'; ctx.fill();
           }
         } else {
           const count = Math.round(20 * den);

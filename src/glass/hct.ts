@@ -50,8 +50,12 @@ export function lerpHct(a: string, b: string, t: number): string {
 }
 /** 背景色场：高色调、低彩度，避免刺眼脏色 */
 export function ambientColor(hex: string, toneLift = 0.28): string {
+  // 清爽青蓝基底：最高阶糖色只作暖调克制点缀，绝不落成灰褐泥巴色
   const x = toHct(hex);
-  return hctToHex({ h: x.h, c: Math.min(0.22, x.c * 0.38), t: Math.min(0.96, x.t + toneLift) });
+  const base = 208;
+  const dh = ((x.h - base + 540) % 360) - 180;
+  return hctToHex({ h: (base + dh * 0.16 + 360) % 360,
+    c: Math.min(0.13, x.c * 0.20), t: Math.min(0.955, 0.925 + toneLift * 0.05) });
 }
 /** 甜品玻璃糖色：纯色 + alpha，绝不写渐变 */
 export function sugarTint(hex: string, alpha: number, mode: 'dessert' | 'liquid' | 'matte'): string {
@@ -72,4 +76,11 @@ export function onColor(hex: string): string {
 export function contrastRatio(a: string, b: string): number {
   const la = relativeLuminance(a), lb = relativeLuminance(b);
   return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+}
+
+/** 实际底板亮度：把半透明糖色 alpha 合成到棋盘底色，再据此择黑/白前景 */
+export function compositeHex(hex: string, alpha: number, baseHex: string): string {
+  const a = Math.max(0, Math.min(1, alpha));
+  const c = hexToRgb(hex), b = hexToRgb(baseHex);
+  return rgbToHex({ r: c.r * a + b.r * (1 - a), g: c.g * a + b.g * (1 - a), b: c.b * a + b.b * (1 - a) });
 }

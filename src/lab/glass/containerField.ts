@@ -1,0 +1,299 @@
+/**
+ * containerField —— 容器级单一共享位移场（IQ polynomial smin 数学层）
+ * ============================================================================
+ * 纯计算模块，无 React / 无 DOM / 无 npm 依赖。
+ *
+ * 【§34 考证结论：全局 smin 必然产生「周边凸起」】
+ * IQ polynomial smin 的末项 `-k·h·(1-h)` 在整条 `|a-b|<k` 带内只减不加，
+ * 中线恒压 `k/4`，且低估带沿 Voronoi 边非局部延伸到无穷远（iquilezles.org/articles/smin）。
+ * 故 `k = 2×spacing` 会把外扩锁成 `spacing/2`，**不只颈部，每个成员背向侧轮廓也鼓**。
+ * 这不是参数微调问题，是"对成员两两做 smin"这条路线本身的结构性后果。
+ *
+ * 【克制通道 restrained】不改成员 SDF：成员并集取硬 `min`（各自维持各的样式），
+ * 只在两成员边界间隙 `gap ≤ window` 时，向间隙里加一条半径 ≤ `radius` 的细颈胶囊，
+ * 相接处用极小 `joinK` 做局部 C1 过渡。成员轮廓严格不变 → 周边凸起恒为 0；
+ * 颈部粗细有硬上限 →「有一点点就行」；gap 门控 →「靠近才出现」。
+ * 仍不建引力/吸附状态机，符合 Apple 官方「形状靠近时路径开始相互混合」的定性语义。
+ */
+import type { GlassField, FieldShape, RestrainedNeck } from './liquidGlassKernel';
+
+/** IQ polynomial smooth minimum：C1 连续，间隙处自然生出液态融合颈部 */
+export function smin(a: number, b: number, k: number): number {
+  if (k <= 0) return Math.min(a, b);
+  const h = Math.max(0, Math.min(1, 0.5 + (0.5 * (b - a)) / k));
+  return b + (a - b) * h - k * h * (1 - h);
+}
+
+/** 精确圆角矩形有符号距离场（内部为负）；坐标与位移图同尺度（物理像素） */
+export function sdfRoundedRect(px: number, py: number, s: FieldShape): number {
+  const hx = s.w / 2;
+  const hy = s.h / 2;
+  const r = Math.min(s.radius, hx, hy);
+  const qx = Math.abs(px - (s.x + hx)) - (hx - r);
+  const qy = Math.abs(py - (s.y + hy)) - (hy - r);
+  return (
+    Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) +
+    Math.min(Math.max(qx, qy), 0) -
+    r
+  );
+}
+
+/* ---------------------------------------------------------------------------
+ * §34 克制颈部：几何预算 + 局部胶囊
+ * ------------------------------------------------------------------------- */
+export interface NeckSegment {
+  /** §59：成员索引，供交互帧把已相接成员合并成单一联合场 */
+  i: number; j: number;
+  ax: number; ay: number; bx: number; by: number;
+  gap: number;
+  weight: number;
+  radius: number;
+  joinK: number;
+}
+
+/** 点到线段距离（颈胶囊的核） */
+function distToSegment(px: number, py: number,
+  ax: number, ay: number, bx: number, by: number): number {
+  const vx = bx - ax, vy = by - ay;
+  const wx = px - ax, wy = py - ay;
+  const len2 = vx * vx + vy * vy;
+  const t = len2 > 0 ? Math.max(0, Math.min(1, (wx * vx + wy * vy) / len2)) : 0;
+  return Math.hypot(px - (ax + t * vx), py - (ay + t * vy));
+}
+
+/* ---------------------------------------------------------------------------
+ * §61 曲线型液滴颈（告别「一根线」）
+ * ============================================================================
+ * 旧颈是等半径胶囊：`dist - n.radius`，mask 里对应一根 stroke-width 恒定的
+ * <line>。刚触发吸附时半径尚小，视觉上就是两个圆被**一根直棒**连通，
+ * 没有水滴相接那种两侧内凹的颈部曲线。
+ *
+ * 改为沿连线变半径：两端略鼓、中间收腰，剖面 `|2t-1|^1.7` 给出 C1 内凹。
+ * 与 §59 的局部 smin 联合场叠加后，相接处就是「两个液滴拉出腰身」的形状。
+ * 只对颈邻域生效，成员背向侧轮廓完全不受影响（§34 周边凸起不会复活）。
+ * ------------------------------------------------------------------------- */
+export const NECK_WAIST = 0.72;
+export const NECK_END_FLARE = 1.30;
+
+/** 沿颈中心线的局部半径，t=0/1 为两端、t=0.5 为最细腰身。
+ *  剖面用 u² 而非 Math.pow(u,1.7)：该函数在 fieldGradient 里每像素、每颈
+ *  调用 5 次，pow 会把交互帧 p50 从 16.7ms 推到 66.7ms（§44 长任务实测）。
+ *  u² 同样是 C1 内凹曲线，形状差异肉眼不可辨。 */
+export function neckRadiusAt(radius: number, t: number): number {
+  const u = Math.abs(2 * Math.max(0, Math.min(1, t)) - 1);
+  return radius * (NECK_WAIST + (NECK_END_FLARE - NECK_WAIST) * u * u);
+}
+
+/** 变半径颈的距离场：返回投影参数 t 与该处半径，供 SDF 与 mask 共用同一剖面 */
+function taperedNeckDist(px: number, py: number, n: NeckSegment):
+  { dist: number; t: number; radius: number } {
+  const vx = n.bx - n.ax, vy = n.by - n.ay;
+  const len2 = vx * vx + vy * vy;
+  const t = len2 > 0
+    ? Math.max(0, Math.min(1, ((px - n.ax) * vx + (py - n.ay) * vy) / len2))
+    : 0;
+  const dist = Math.hypot(px - (n.ax + t * vx), py - (n.ay + t * vy));
+  return { dist, t, radius: neckRadiusAt(n.radius, t) };
+}
+
+/** 沿单位方向从形状中心出发，找 SDF 由负转正的边界距离（粗扫 + 二分细化） */
+function boundaryAlong(shape: FieldShape, cx: number, cy: number,
+  ux: number, uy: number, L: number, STEPS: number): number {
+  let lo = 0, hi = -1;
+  let prev = sdfRoundedRect(cx, cy, shape);
+  for (let n = 1; n <= STEPS; n++) {
+    const t = (n / STEPS) * L;
+    const cur = sdfRoundedRect(cx + ux * t, cy + uy * t, shape);
+    if (prev < 0 && cur >= 0) { lo = ((n - 1) / STEPS) * L; hi = t; break; }
+    prev = cur;
+  }
+  if (hi < 0) return L;
+  for (let i = 0; i < 18; i++) {
+    const m = (lo + hi) / 2;
+    if (sdfRoundedRect(cx + ux * m, cy + uy * m, shape) < 0) lo = m; else hi = m;
+  }
+  return (lo + hi) / 2;
+}
+
+/**
+ * 沿两成员中心连线做一维边界扫描，求真实边缘间隙与两端点。
+ * 对圆角矩形/圆形都成立，不假设相同半径。每帧只算一次（不在每像素调用）。
+ */
+export function buildNeckPlan(field: GlassField): NeckSegment[] {
+  const cfg = field.restrained;
+  if (!cfg || field.members.length < 2) return [];
+  const out: NeckSegment[] = [];
+  const STEPS = 48;
+  for (let i = 0; i < field.members.length; i++) {
+    for (let j = i + 1; j < field.members.length; j++) {
+      const a = field.members[i], b = field.members[j];
+      const cax = a.x + a.w / 2, cay = a.y + a.h / 2;
+      const cbx = b.x + b.w / 2, cby = b.y + b.h / 2;
+      const dx = cbx - cax, dy = cby - cay;
+      const L = Math.hypot(dx, dy) || 1;
+      const ux = dx / L, uy = dy / L;
+      // 沿中心连线做粗扫 + 二分细化（<0.01px），避免离散步长把 window 边界算歪
+      const exitA = boundaryAlong(a, cax, cay, ux, uy, L, STEPS);
+      const enterB = L - boundaryAlong(b, cbx, cby, -ux, -uy, L, STEPS);
+      const gap = Math.max(0, enterB - exitA);
+      if (gap > cfg.window) continue;
+      // 靠近才出现：gap=window → 0，gap=0 → 1（C1 渐入，无开关跳变）
+      const weight = smoothstep(cfg.window, 0, gap);
+      /* §59：旧式 radius = base*weight 在刚吸附的临界点趋于 0，
+         mask 里就是一条 <1px 的「细线」。改为「靠近到一定程度才出现，
+         一出现就有可见腰身」：门控 + 起步 0.58 倍半径，随后平滑加粗。 */
+      const merging = Boolean(cfg.merge);
+      const NECK_ONSET = merging ? 0.34 : 0;
+      if (weight < NECK_ONSET) continue;
+      const grow = merging ? smoothstep(NECK_ONSET, 1, weight) : weight;
+      const baseRadius = Math.min(cfg.radius, cfg.window * 0.4);
+      out.push({
+        i, j,
+        ax: cax + ux * exitA, ay: cay + uy * exitA,
+        bx: cax + ux * enterB, by: cay + uy * enterB,
+        gap, weight,
+        radius: baseRadius * (merging ? 0.58 + 0.42 * grow : weight),
+        joinK: cfg.joinK * (merging ? 0.35 + 0.65 * grow : weight),
+      });
+    }
+  }
+  return out;
+}
+
+/** 全部成员一次求并：同时返回硬并集供融合区度量复用 */
+export function mergedSdfWithRaw(
+  px: number,
+  py: number,
+  field: GlassField,
+  plan?: NeckSegment[],
+): { d: number; raw: number } {
+  let raw = sdfRoundedRect(px, py, field.members[0]);
+  for (let i = 1; i < field.members.length; i++) {
+    const sd = sdfRoundedRect(px, py, field.members[i]);
+    if (sd < raw) raw = sd;
+  }
+  // 【§35】生产路径统一走克制通道：plan 缺省时按场对象缓存自动 buildNeckPlan
+  // （WeakMap 随场对象回收，绝不在像素循环里重复做 48 步边界扫描）；
+  // 无 restrained 配置则得到空计划 = 纯硬并集。**不再有全局 smin 生产分支**，
+  // 从结构上根除 k/4 周边外扩；smin 只保留在细颈与成员相接处的局部 C1 过渡。
+  const segments = resolveNeckPlan(field, plan);
+  let d = raw;
+  for (const n of segments) {
+    if (n.radius <= 0) continue;
+    const dn = taperedNeckDist(px, py, n);
+    const dist = dn.dist;
+    /* §61：等半径直棒 → 两端鼓、中间收腰的曲线颈 */
+    const neck = dn.dist - dn.radius;
+    d = smin(d, neck, n.joinK);
+    /* §59「真正融为一体」：硬 min 在这对成员的 Voronoi 交界处梯度突变，
+       fieldGradient 便画出各自一圈 bezel 亮环（用户："并没有在视觉上真正
+       融为一体，仍然保持着他们的边缘折射效果"）。只在颈邻域用局部 smin
+       替换这对成员的并集，梯度连续 → 折射边连成一片；距离门控保证背向侧
+       轮廓完全不受影响，§34 否决的全局 smin 周边凸起不复活。 */
+    const a = field.members[n.i], b = field.members[n.j];
+    if (!a || !b || !field.restrained?.merge) continue;
+    const near = 1 - smoothstep(n.radius * 1.6, n.radius * 3.6, dist);
+    if (near <= 0) continue;
+    const local = smin(sdfRoundedRect(px, py, a), sdfRoundedRect(px, py, b),
+      Math.max(2, n.radius * 2.2));
+    /* 必须把颈胶囊并回去：只拿两成员的 smin 会把间隙处的颈凸起
+       抹回正值（§34 场景回归「靠近后中线出现细颈」实测 alpha=0）。 */
+    const merged = smin(local, neck, n.joinK);
+    d += near * (merged - d);
+  }
+  return { d, raw };
+}
+
+/** 场级计划缓存：同一 GlassField 对象只扫描一次边界，随对象被 GC 回收 */
+const neckPlanCache = new WeakMap<GlassField, NeckSegment[]>();
+function resolveNeckPlan(field: GlassField, plan?: NeckSegment[]): NeckSegment[] {
+  if (plan !== undefined) return plan;
+  let cached = neckPlanCache.get(field);
+  if (!cached) { cached = buildNeckPlan(field); neckPlanCache.set(field, cached); }
+  return cached;
+}
+
+/**
+ * 【§35 已清除的旧路线】全局 smin 求值，仅供几何回归脚本复现 k/4 周边凸起对照。
+ * 生产路径不再调用；保留是为了让「为什么删掉它」永远可被机器验证。
+ * @deprecated 仅用于 verify-restrained-blend.cjs 的旧路线复现
+ */
+export function legacyGlobalSmin(px: number, py: number, field: GlassField): number {
+  const k = fieldBlendK(field);
+  let d = sdfRoundedRect(px, py, field.members[0]);
+  for (let i = 1; i < field.members.length; i++) {
+    d = smin(d, sdfRoundedRect(px, py, field.members[i]), k);
+  }
+  return d;
+}
+
+export function mergedSdf(px: number, py: number, field: GlassField, plan?: NeckSegment[]): number {
+  return mergedSdfWithRaw(px, py, field, plan).d;
+}
+
+/**
+ * 融合系数：k = 2 × spacing；union 模式下把 k 抬至包围盒对角线尺度。
+ * @deprecated §35 起仅服务于 legacyGlobalSmin 的旧路线对照，生产不调用。
+ */
+export function fieldBlendK(field: GlassField): number {
+  if (!field.members.length) return 0;
+  const span = fieldSpan(field);
+  return field.union ? Math.max(2, span) : Math.max(1, field.spacing * 2);
+}
+
+/** 组合包围盒对角线，用作 union 模式的尺度基准 */
+function fieldSpan(field: GlassField): number {
+  let x0 = Infinity;
+  let y0 = Infinity;
+  let x1 = -Infinity;
+  let y1 = -Infinity;
+  for (const m of field.members) {
+    x0 = Math.min(x0, m.x);
+    y0 = Math.min(y0, m.y);
+    x1 = Math.max(x1, m.x + m.w);
+    y1 = Math.max(y1, m.y + m.h);
+  }
+  return Math.hypot(x1 - x0, y1 - y0);
+}
+
+/** 组合指纹：成员移动或 spacing/union 切换即变，纳入 LRU 缓存键 */
+export function fieldFingerprint(field: GlassField | undefined): string {
+  if (!field || !field.members.length) return '';
+  const q = (n: number) => n.toFixed(1);
+  return [
+    /* §61 曲线颈剖面版本位：保证旧的等半径颈位图不会被 LRU 复用 */
+    't61',
+    field.members.length,
+    field.spacing.toFixed(1),
+    field.union ? 'u' : 's',
+    field.restrained ? `r${field.restrained.window},${field.restrained.radius},${field.restrained.joinK}` : 'g',
+    ...field.members.map(
+      (m) => `${q(m.x)},${q(m.y)},${q(m.w)},${q(m.h)},${q(m.radius)}`,
+    ),
+  ].join(';');
+}
+
+/** smoothstep C1 淡出：与平坦内部相接处不撕出硬环 */
+export function smoothstep(edge0: number, edge1: number, x: number): number {
+  const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0 || 1)));
+  return t * t * (3 - 2 * t);
+}
+
+/** 宽 epsilon 中心差分梯度，避开中轴 1px 零折射线 */
+export function fieldGradient(
+  px: number,
+  py: number,
+  field: GlassField,
+  bezelPx: number,
+  plan?: NeckSegment[],
+): { nx: number; ny: number; dist: number; raw: number } {
+  const eps = Math.max(1, Math.min(16, bezelPx * 0.3));
+  const c = mergedSdfWithRaw(px, py, field, plan);
+  const dx = mergedSdfWithRaw(px + eps, py, field, plan).d - mergedSdfWithRaw(px - eps, py, field, plan).d;
+  const dy = mergedSdfWithRaw(px, py + eps, field, plan).d - mergedSdfWithRaw(px, py - eps, field, plan).d;
+  const len = Math.hypot(dx, dy) || 1;
+  return { nx: dx / len, ny: dy / len, dist: c.d, raw: c.raw };
+}
+
+/** 融合组成员上限（与活动透镜 cap 独立计数） */
+export const FIELD_MEMBER_CAP = 8;

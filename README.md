@@ -47,21 +47,35 @@ Vite + React + TypeScript，单页静态站点，`base: './'`，可直接部署�
 | 程序化背景 | `BackgroundCanvas.tsx` | 2~4 团漂移柔和光晕（主色随棋盘最高阶甜品在 HCT 三轴上平滑过渡）+ 极细低透明几何细线（同心弧线 / 极简点阵 / 等高波纹 + 密度滑块），为边缘折射提供可见参照 |
 | 色与图形 | `src/glass/hct.ts` | 糖色经色相/彩度/色调三轴派生 + 对比度护栏；玻璃材质层**零装饰渐变、零伪高光**，层次只靠纯色/透明底、`backdrop-filter` 与真实边缘折射。渐变只出现在背景光晕与融合桥演出图形层 |
 
-**消费口径**：只抽取 `glass-lab` 的材质光学契约、数学与 HCT 取色思路，在 `src/glass/` 内做轻量严格等价实现（接口清晰可替换）；**未搬运** `scripts/unified-lab/`、`controlBridge.tsx` 等展厅演示代码，也未引包、未复制其源码文件。
+**消费口径（R2 全量迁移）**：不再只搬契约。`src/lab/` 是 `md3e-try @ glass-lab/38a933ef0` 的 `scripts/unified-lab/src/` 真源子集 **50 个文件的逐字节副本**（仅删去 4 个组件演示/包装层文件、在 4 个上游文件加 `// @ts-nocheck` 编译指示以对齐上游宽松 tsconfig，逻辑零改动），并接入 `LiquidGlassScope` + `ControlGlassBridge` + `GlassSurface` + `AospExpressiveSlider` / `AospExpressiveSwitch` / `FluidSegmentedLensPill`。`src/lab/adapter.ts` 只构造上游 props，不改真源一行。**仍未搬** `App.tsx`、组件画廊、光学实验台、脚本与展厅页面。
+
+**开工前已充分阅读的约束与说明**：`docs/必读索引.md`、`docs/DISCIPLINE.md`、`docs/组件应用汇总注意事项.md`、`docs/UI排版与组件语义纪律.md`、`形状库与加载器滥用禁令.md`、`docs/GLASS-LAB.md`、`docs/FUSION-PLAN.md`、`docs/CHROME158-NECESSITY.md`，以及 `glass-lab` 的 `verify-fusion-suite.cjs` / `verify-glass*.mjs` 闸门口径。据此执行：几何真值表（开关 52×32 / 24·28dp ✓✕、滑块 44dp 竖柄 + 6dp 断隙）、禁原生 `range` 与字符冒充图标、组件说明至多一项、零伪高光零渐变、发图前量化核查相对关系。
+
+### R2 视觉与光学返工（对齐 `liquid-glass-lab` 真实观感）
+
+| 项 | 落地 |
+| --- | --- |
+| 定位 Bug | 新增 `src/glass/metrics.ts` 唯一 `gridMetrics`，凹槽与绝对定位棋子共用 `--pad/--gap/--cell/--col/--row`；浏览器硬断言 `getBoundingClientRect()` 中心差 ≤ 0.5px |
+| 背景与通透 | 清爽青蓝紫粉色场 + 锐利白色细网格 / 同心弧线（禁止灰褐泥巴色，最高阶只作暖调克制点缀）；棋子 / 顶栏 / 按钮 / 弹窗降不透明度，去掉闷白纸片感；`feDisplacementMap` rim 单通道真实边缘折射 + 克制边缘轮廓与内层折射光感 |
+| 静止透视折射 | 最高阶棋子占独立 `always` 名额常驻折射（不抢 `activeLensCap=3`），一打开页面即见边缘弯曲网格；玻璃层静止 `blur(0)`，中心文字与图标恒锐利 |
+| 真源设置控件 | `FluidSegmentedLensPill` 可拖动弹性吸附透明液态透镜胶囊；`AospExpressiveSlider` 粗圆角轨道 + 高竖柄 + 轨道间隙；`AospExpressiveSwitch` 大圆角 ✓/✕；`GlassSurface(tier=panel, refraction=always)` 透明磨砂折射底板透出背后棋盘 |
+| 图标与对比度 | 全站 UI 图标改 `lucide-react` 标准矢量（`RotateCcw` / `Undo2` / `BookOpen` / `SlidersHorizontal`），删除手写圆弧箭头；重绘可可（可可豆）、歌剧院蛋糕（分层切片）、沁爽果茶（加粗杯身）；`compositeHex()` 按糖色 alpha 合成后的**实际底色亮度**择黑/白前景，WCAG ≥ 4.5:1 |
+| 依赖 | 腾讯 npm 镜像 `https://mirrors.cloud.tencent.com/npm/`（`.npmrc`）；新增 `lucide-react@1.98.0`、`tailwindcss@4.3.5` + `@tailwindcss/vite@4.3.5`（真源组件用 Tailwind 原子类），其余版本不变 |
 
 ## 目录
 
 ```
 src/
   game/         recipes.ts（16 款配方表）· logic.ts（纯逻辑）· logic.test.ts（Vitest）
-  glass/        contracts · edgeOptics · spring · fusion · hct · runtime
+  glass/        contracts · edgeOptics · spring · fusion · hct · metrics · runtime
+  lab/          glass-lab 真源组件与光学内核（50 文件）· adapter.ts（props 适配层）
   components/   BackgroundCanvas · Board · Tile · FusionLayer · TopBar · ControlBar
                 SettingsSheet · CodexDialog · OnboardingTip · usePressGlass
-  icons/        DessertIcon.tsx（16 款统一坐标 SVG）
+  icons/        DessertIcon.tsx（16 款统一坐标 SVG）· UiIcons.tsx（lucide 出口）
   App.tsx · main.tsx · index.css · audio.ts
 ```
 
-UI 图标用 `lucide-react`；甜品图标为统一 48×48 规整坐标手写 SVG。
+UI 图标统一走 `lucide-react` 标准矢量；甜品图标为统一 48×48 规整坐标手写 SVG。
 
 ## 本地运行与构建
 
@@ -86,7 +100,7 @@ python3 -m http.server 8931 --directory ..
 NODE_PATH=<playwright 全局 node_modules> node scripts/verify-browser.cjs http://127.0.0.1:8931/tianpin-lianjin-2048/dist/
 ```
 
-覆盖初始渲染、连续滑动合体、演出期活跃 rim 折射与 cap ≤3、UnionPulse 软化脉冲、图鉴/设置、三态切换、pressOnly 与撤回、零 console error。
+覆盖初始渲染、真源组件挂载、几何 ≤0.5px 硬断言、WCAG 对比度、连续滑动合体与融合中截图、演出期折射与 UnionPulse、图鉴/设置/三态对照截图、零溢出与零 console error。
 
 ### 自检结果（2027-01-01）
 
@@ -94,8 +108,9 @@ NODE_PATH=<playwright 全局 node_modules> node scripts/verify-browser.cjs http:
 | --- | --- |
 | `npm test`（Vitest） | 20/20 通过 |
 | `npx tsc --noEmit` | 0 类型报错 |
-| `npm run build` | 51 模块，JS 264.16 kB / CSS 9.22 kB |
-| 浏览器验收（390×844, DPR2, Chromium） | 25/25 通过，零 console/pageerror/requestfailed |
+| `npm run build` | 2324 模块（真源组件全量接入），JS 412.2 kB / CSS 29.24 kB |
+| 浏览器验收（390×844 DPR2 + 1280×900，Chromium） | **26/26 通过**；棋子↔凹槽中心差 **0.000px**、最低对比度 **9.07:1**、零 console/pageerror/requestfailed |
+| 高清 PNG 矩阵 | 主界面静止 / 融合中 / 设置弹窗 / 三态对照（哑光·清玻璃·甜品）/ 桌面 1280 |
 | `gh-pages` 逐 blob sha | 4 个产物与本地 `dist` 逐字节一致，Pages `built` |
 
 **未测范围（如实标注）**：WebKit / Firefox 内核未安装，Safari / Firefox 的 SVG-in-backdrop-filter 降级走 CSS 毛玻璃分支已实现但未实机复核；真机 GPU 帧率、触控弹簧手感、`prefers-reduced-motion` 实机观感需人工体验确认。本沙盒出口直抓 `*.github.io` 返回 403（出口策略），线上终态以 Pages 构建状态 + git tree 逐 blob 核验为准，不等同人工浏览器打开页面。
