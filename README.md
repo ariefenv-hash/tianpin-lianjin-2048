@@ -108,8 +108,8 @@ NODE_PATH=<playwright 全局 node_modules> node scripts/verify-browser.cjs http:
 | --- | --- |
 | `npm test`（Vitest） | 20/20 通过 |
 | `npx tsc --noEmit` | 0 类型报错 |
-| `npm run build` | 2324 模块，JS 413.40 kB / CSS 30.67 kB |
-| 浏览器验收（390×844 DPR2 + 1280×900，Chromium） | **35/35 通过**；棋子↔凹槽中心/尺寸差 **0.000px**、最低对比度 **6.98:1**、任意帧无 die+born 同格叠加、零 console/pageerror/requestfailed |
+| `npm run build` | 2324 模块，JS 423.05 kB / CSS 31.78 kB |
+| 浏览器验收（390×844 DPR2 + 1280×900，Chromium） | **37/37 + 23/23 通过**；棋子↔凹槽中心/尺寸差 **0.000px**、最低对比度 **6.98:1**、任意帧无 die+born 同格叠加、零 console/pageerror/requestfailed |
 | 高清 PNG 矩阵 | 主界面静止 / 融合中 / 设置弹窗 / 三态对照（哑光·清玻璃·甜品）/ 桌面 1280 |
 | `gh-pages` 逐 blob sha | 4 个产物与本地 `dist` 逐字节一致，Pages `built` |
 
@@ -135,6 +135,26 @@ NODE_PATH=<playwright 全局 node_modules> node scripts/verify-browser.cjs http:
 **自检**：`npm test` 20/20 · `tsc --noEmit` 0 错 · `npm run build` 通过 · 浏览器 **35/35**（含 248+ 帧 rAF 采样、几何 0.000px、零 console error）。新增 `tlj-R3-搭桥演出-390.png` / `tlj-R3-诞生回弹-390.png` 两张演出帧截图。
 
 截图里顶栏与控制栏不可见属相册查看器裁切：DOM 探针在 390/1280 两档均确认 `.tlj-topbar` / `.tlj-controls` / `.tlj-tip` 正常渲染，页面本身无缺失。
+
+
+## R4 · 吸附效果、全底板贯穿折射与色散（2027-01-01）
+
+用户反馈「吸附效果没体现、摩卡伯爵/草莓厚乳等底板没贯穿、看不到折射、按住不能多向拉伸」。逐帧复现后确认：旧版只有 `usePressGlass` 的按钮瞬态缩放，**棋盘棋子完全没有可拖拽的吸附通道**；`tlj-tile-glass` 只在演出期/最高阶 hero 才挂载，其余棋子静止时根本没有折射层；糖色 `background` 直接画在 face 上盖住了折射层。`src/game/` 仍零改动。
+
+**新增能力**
+
+| 项 | 实现 |
+| --- | --- |
+| 按住不松手的多向拉伸 | `src/glass/snap.ts` 复用真源 `rubberClamp2`（界内 1:1 跟手、界外双曲阻尼）；位移上限 `min(cell×0.42, 34px)` + 6px 渐近余量；主轴 ±0.10 拉伸、副轴 ±0.06 压扁的 Q 弹小形变 |
+| 吸附细颈 | 8 邻格 + 底部 4 按钮两类目标，面对面边缘间隙进入窗口后按 C1 `smoothstep` 渐入细颈胶囊；`SnapLayer` 为 fixed 全屏 SVG，命令式 `update()` 在 rAF 内写 path，与位移同帧 |
+| 全底板贯穿折射 | 共用 filter URL 提到 `.tlj-board` 容器变量 `--plate-url` / `--hero-url`，DOM 挂载当帧即生效；糖色改为独立 `.tlj-tile-tint` 半透明层压在折射层之上，细线被弯折后透过糖色可见，底板 100% 覆盖 |
+| 部分按钮色散 | `edgeOptics` 支持 `dispersion`，按真源 §51 生成 R/G/B 三棵 `feDisplacementMap` + 通道隔离 + `feComposite arithmetic`，alpha 行保持 `0 0 0 1 0`；「图鉴 / 设置」常驻色散，最高阶棋子走 0.06 轻色散 |
+| 松手回弹 | 解析解欠阻尼弹簧（`response 22 / damping 0.62`，300ms 内落定），收敛后强制把容器变量归零，静止零残留；大幅拖拽 ≥24px 仍提交 4 拍滑动演出 |
+
+**修掉的 bug**：`setPointerCapture` 在多方向拖拽时被 Chromium 发 `pointercancel` 打断 → 改为 `window` 原生 `pointermove/up/cancel` 监听 + `handlers` ref；色散层 `z-index:2` 压在图标文字之上导致 RGB 撕裂重影 → 移到内容之下并提升内容 `z-index:1`；`anim` 的 React 清理晚一帧误拦 `pointerdown` → 只以 DOM 静止相位判定；吸附计数残留 → 早退与 cancel 一律清零。
+
+**自检**：`npm test` 20/20 · `tsc --noEmit` 0 错 · `npm run build` 通过 · `scripts/verify-snap.cjs` **23/23**（8 方向限幅、7/8 方向邻格吸附、按钮跨容器吸附、C1 单调渐入、色散三通道、静止零残留、零 console error）· `scripts/verify-browser.cjs` **37/37**（含几何 0.000px、最低对比度 10.99:1、4 拍演出无回归）。新增 11 张 `tlj-R4-*` 截图。
+
 
 ## 持久化与降级
 

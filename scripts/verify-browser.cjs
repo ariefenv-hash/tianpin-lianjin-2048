@@ -130,7 +130,13 @@ const shot = (page, name) => page.screenshot({ path: `${OUT}/${name}.png`, fullP
           pulse: parseFloat(getComputedStyle(bd).getPropertyValue('--tlj-pulse-blur')) || 0,
           rings: document.querySelectorAll('.tlj-birth-ring').length,
           necks: document.querySelectorAll('.tlj-neck').length,
-          glass: document.querySelectorAll('.tlj-tile-glass').length });
+          glass: document.querySelectorAll('.tlj-tile-glass').length,
+          plates: document.querySelectorAll('.tlj-tile-glass[data-refract="plate"]').length,
+          active: document.querySelectorAll('.tlj-tile-glass[data-refract="active"]').length,
+          tiles: document.querySelectorAll('.tlj-tile').length,
+          visible: [...document.querySelectorAll('.tlj-tile')].filter((t) =>
+            getComputedStyle(t).visibility !== 'hidden' && +getComputedStyle(t).opacity > 0.05).length,
+          filters: document.querySelectorAll('#tlj-rim-defs filter').length });
       }
       requestAnimationFrame(tick);
     };
@@ -151,7 +157,10 @@ const shot = (page, name) => page.screenshot({ path: `${OUT}/${name}.png`, fullP
   ok(Math.max(...F.map((f) => f.pulse)) > 0, `UnionPulse 软化脉冲 (rAF 峰值 ${Math.max(...F.map((f) => f.pulse)).toFixed(2)}px)`);
   ok(F.some((f) => f.rings > 0), '新甜品诞生光环出现');
   ok(F.some((f) => f.necks > 0), '细颈融合桥出现');
-  ok(Math.max(...F.map((f) => f.glass)) <= 4, `折射层 ≤ cap 3 + hero always 1 (峰值 ${Math.max(...F.map((f) => f.glass))})`);
+  ok(F.filter((f) => f.p === 'idle').every((f) => f.glass >= f.visible),
+    `静止帧每一颗可见棋子底板都有贯穿折射层（plate 或演出期 active）; 差例=${JSON.stringify(F.filter((f) => f.p === 'idle' && f.glass < f.visible).slice(0, 2).map((f) => ({ glass: f.glass, visible: f.visible, plates: f.plates, active: f.active, tiles: f.tiles })))}`);
+  ok(Math.max(...F.map((f) => f.active)) <= 3, `演出期活跃重折射 ≤ cap 3 (峰值 ${Math.max(...F.map((f) => f.active))})`);
+  ok(Math.max(...F.map((f) => f.filters)) <= 5, `文档级 filter 树不按棋子膨胀 (峰值 ${Math.max(...F.map((f) => f.filters))})`);
 
   console.log('5) 图鉴 / 设置 / 真源控件');
   await page.getByRole('button', { name: '打开图鉴' }).click();

@@ -31,11 +31,14 @@ export class GlassRuntime {
   get size(): number { return this.held.size; }
 }
 
-/** always 面板：常驻折射但不占交互名额（§19 语义：不抢 cap） */
-export function alwaysFilter(opts: EdgeOpts, strength = 1): { url: string; p: EdgeParams } {
-  const p = edgeOptics(Math.min(opts.w, opts.h), strength);
-  return { url: acquireRimFilter(opts, p), p };
+/** always 常驻折射：文档级共享 filter，全部底板共一棵树，不抢 activeLensCap。
+ *  dispersion > 0 时该面走 R/G/B 三通道色散棱镜（真源 §51 口径）。 */
+export function alwaysFilter(opts: EdgeOpts, strength = 1, dispersion = 0): { url: string; p: EdgeParams } {
+  const o = { ...opts, dispersion };
+  const p = edgeOptics(Math.min(o.w, o.h), strength);
+  return { url: acquireRimFilter(o, p), p };
 }
-export function dropAlwaysFilter(opts: EdgeOpts, strength = 1): void {
-  releaseRimFilter(opts, edgeOptics(Math.min(opts.w, opts.h), strength));
+export function dropAlwaysFilter(opts: EdgeOpts, strength = 1, dispersion = 0): void {
+  const o = { ...opts, dispersion };
+  releaseRimFilter(o, edgeOptics(Math.min(o.w, o.h), strength));
 }

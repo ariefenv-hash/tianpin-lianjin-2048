@@ -3,11 +3,14 @@ import type { Dir, GameState, MoveAnim, Pos, Tile as TileModel } from '../game/l
 import { FUSION_TIMELINE, type EngineSnapshot, type GlassMode } from '../glass/contracts';
 import { unionPulse, type FusionPhase } from '../glass/fusion';
 import { springFrames, type SpringSpec } from '../glass/spring';
-import { GlassRuntime } from '../glass/runtime';
+import { alwaysFilter, dropAlwaysFilter, GlassRuntime } from '../glass/runtime';
 import { Tile } from './Tile';
 import { FusionLayer } from './FusionLayer';
 import { gridMetrics, BOARD_GAP, BOARD_PADDING } from '../glass/metrics';
 import { highestDessert } from '../game/logic';
+import { DESSERT_BY_ID } from '../game/recipes';
+import { buttonTargets, cellTargets, dragPose, SNAP, type DragPose } from '../glass/snap';
+import { SnapLayer, type SnapHandle } from './SnapLayer';
 
 interface View { tile: TileModel; from: Pos | null; to: Pos; die: boolean; born: boolean }
 interface Props {
@@ -37,6 +40,7 @@ function resetVars(el: HTMLElement | null) {
   for (const [k, v] of Object.entries({
     '--die-s': '1', '--die-o': '1', '--born-s': '1', '--neck': '0',
     '--sx': '1', '--sy': '1', '--tlj-pulse-blur': '0px', '--tlj-pulse-sat': '0',
+    '--drag-x': '0px', '--drag-y': '0px', '--drag-sx': '1', '--drag-sy': '1',
   })) el.style.setProperty(k, v);
 }
 
@@ -46,6 +50,12 @@ export function Board({ state, anim, mode, engine, strength, reduced, hints, run
   const [size, setSize] = useState(0);
   const [phase, setPhase] = useState<FusionPhase>('idle');
   const [slid, setSlid] = useState(false);
+  const snapRef = useRef<SnapHandle>(null);
+  const dragRef = useRef<{
+    uid: number; col: number; row: number; x: number; y: number; id: number;
+    rect: DOMRect; color: string; pose: DragPose;
+  } | null>(null);
+  const reboundRaf = useRef(0);
   const dpr = typeof window === 'undefined' ? 1 : Math.min(2.5, window.devicePixelRatio || 1);
   const metrics = gridMetrics(size);
   const cell = metrics.cell > 0 ? metrics.cell : 72;
@@ -137,6 +147,23 @@ export function Board({ state, anim, mode, engine, strength, reduced, hints, run
   }, [anim, reduced, runtime, onAnimEnd]);
 
   // idle 帧可能早于父组件清空 anim 一帧：直接用最终棋盘，杜绝 die/born 同格叠加
+  // 所有底板共用的贯穿折射 url 写在容器上：DOM 挂载当帧即生效，无逐棋子 effect 时序差
+  const canGlass = engine.engine === 'svg' && mode !== 'matte' && !reduced && cell > 0;
+  useEffect(() => {
+    const b = boardRef.current;
+    if (!b || !canGlass) return;
+    const opts = { w: cell, h: cell, dpr };
+    const plate = alwaysFilter(opts, strength, 0);
+    const heroF = alwaysFilter(opts, strength, 0.06);
+    b.style.setProperty('--plate-url', plate.url);
+    b.style.setProperty('--hero-url', heroF.url);
+    return () => {
+      dropAlwaysFilter(opts, strength, 0);
+      dropAlwaysFilter(opts, strength, 0.06);
+      b.style.removeProperty('--plate-url'); b.style.removeProperty('--hero-url');
+    };
+  }, [canGlass, cell, dpr, strength]);
+
   const views = useMemo(() => viewsOf(state, phase === 'idle' ? null : anim), [state, anim, phase]);
   const heroUid = useMemo(() => {
     const hid = highestDessert(state.board);
@@ -167,7 +194,43 @@ export function Board({ state, anim, mode, engine, strength, reduced, hints, run
   }, [anim, views, phase]);
   const sources = useMemo(() => views.map((v) => ({ uid: v.tile.uid, id: v.tile.id })), [views]);
 
-  // 输入：触摸 / 鼠标拖拽 / 键盘
+  /** 自由吸附拖拽：按住不松手，各方向限幅位移 + Q 弹拉伸，靠近邻格/按钮时 C1 渐入细颈 */
+  const DRAG_SPRING: SpringSpec = { response: 22, dampingRatio: 0.62 };
+  const writePose = (pose: DragPose) => {
+    const b = boardRef.current; if (!b) return;
+    b.style.setProperty('--drag-x', `${pose.dx.toFixed(2)}px`);
+    b.style.setProperty('--drag-y', `${pose.dy.toFixed(2)}px`);
+    b.style.setProperty('--drag-sx', pose.sx.toFixed(4));
+    b.style.setProperty('--drag-sy', pose.sy.toFixed(4));
+  };
+  const clearDrag = () => {
+    cancelAnimationFrame(reboundRaf.current);
+    dragRef.current = null;
+    document.querySelectorAll('.tlj-tile[data-drag]').forEach((n) => n.removeAttribute('data-drag'));
+    snapRef.current?.clear();
+    boardRef.current?.setAttribute('data-snap-count', '0');
+    const b = boardRef.current;
+    if (b) { for (const k of ['--drag-x', '--drag-y']) b.style.setProperty(k, '0px');
+      b.style.setProperty('--drag-sx', '1'); b.style.setProperty('--drag-sy', '1'); }
+  };
+  const rebound = (pose: DragPose) => {
+    // 解析解欠阻尼弹簧：Q 弹回原位，收敛即停并强制归零（静止零残留）
+    const frames = springFrames(1, 0, DRAG_SPRING, 300, 18);
+    let i = 0;
+    const step = () => {
+      const k = frames[Math.min(i, frames.length - 1)];
+      writePose({ dx: pose.dx * k, dy: pose.dy * k,
+        sx: 1 + (pose.sx - 1) * k, sy: 1 + (pose.sy - 1) * k, magnitude: pose.magnitude * k });
+      i++;
+      if (i < frames.length) reboundRaf.current = requestAnimationFrame(step);
+      else { const b = boardRef.current;
+        if (b) { for (const key of ['--drag-x', '--drag-y']) b.style.setProperty(key, '0px');
+          b.style.setProperty('--drag-sx', '1'); b.style.setProperty('--drag-sy', '1'); } }
+    };
+    reboundRaf.current = requestAnimationFrame(step);
+  };
+
+  // 输入：键盘 / 按住吸附拖拽（window 原生指针监听，避免 capture 被浏览器取消）
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const map: Record<string, Dir> = {
@@ -180,22 +243,83 @@ export function Board({ state, anim, mode, engine, strength, reduced, hints, run
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [onMove]);
+
   const down = (e: ReactPointerEvent) => {
     pointer.current = { x: e.clientX, y: e.clientY, id: e.pointerId };
-    (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
+    const node = (e.target as HTMLElement).closest?.('.tlj-tile') as HTMLElement | null;
+    if (!node || phase !== 'idle' || reduced || mode === 'matte') return;
+    const col = Number(getComputedStyle(node).getPropertyValue('--col'));
+    const row = Number(getComputedStyle(node).getPropertyValue('--row'));
+    const uid = Number(node.dataset.uid);
+    if (!Number.isFinite(uid) || !Number.isFinite(col) || !Number.isFinite(row)) return;
+    dragRef.current = {
+      uid, col, row, x: e.clientX, y: e.clientY, id: e.pointerId,
+      rect: node.getBoundingClientRect(), color: node.dataset.color || '#FFFFFF',
+      pose: { dx: 0, dy: 0, sx: 1, sy: 1, magnitude: 0 },
+    };
+    node.setAttribute('data-drag', '');
   };
-  const up = (e: ReactPointerEvent) => {
+  const move = (e: PointerEvent) => {
+    const d = dragRef.current;
+    if (!d || d.id !== e.pointerId) { boardRef.current?.setAttribute('data-snap-count', '0'); return; }
+    const pose = dragPose(e.clientX - d.x, e.clientY - d.y, cell);
+    d.pose = pose;
+    writePose(pose);
+    const board = boardRef.current;
+    if (!board) return;
+    const rect = board.getBoundingClientRect();
+    const targets = [
+      ...cellTargets(size, rect, d.col, d.row, pose, (r, c) => {
+        const t = state.board[r]?.[c]; return t ? DESSERT_BY_ID[t.id].color : null;
+      }),
+      ...buttonTargets(d.rect, pose, cell),
+    ].sort((a, b) => b.weight - a.weight).slice(0, 8);
+    snapRef.current?.update(targets, d.color);
+    board.setAttribute('data-snap-count', String(targets.length));
+  };
+  const up = (e: PointerEvent, cancelled = false) => {
     const p = pointer.current; pointer.current = null;
-    if (!p || p.id !== e.pointerId) return;
-    const dx = e.clientX - p.x, dy = e.clientY - p.y;
+    const d = dragRef.current;
+    const dx = p && p.id === e.pointerId ? e.clientX - p.x : 0;
+    const dy = p && p.id === e.pointerId ? e.clientY - p.y : 0;
+    if (d && d.id === e.pointerId) {
+      const pose = d.pose;
+      snapRef.current?.clear();
+      boardRef.current?.setAttribute('data-snap-count', '0');
+      document.querySelectorAll('.tlj-tile[data-drag]').forEach((n) => n.removeAttribute('data-drag'));
+      dragRef.current = null;
+      cancelAnimationFrame(reboundRaf.current);
+      const commit = !cancelled && Math.max(Math.abs(dx), Math.abs(dy)) >= 24;
+      if (!commit) rebound(pose);
+      else {
+        const b = boardRef.current;
+        if (b) { for (const k of ['--drag-x', '--drag-y']) b.style.setProperty(k, '0px');
+          b.style.setProperty('--drag-sx', '1'); b.style.setProperty('--drag-sy', '1'); }
+      }
+    }
+    if (cancelled || !p || p.id !== e.pointerId) return;
     if (Math.max(Math.abs(dx), Math.abs(dy)) < 24) return;
     onMove(Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : (dy > 0 ? 'down' : 'up'));
   };
+  const handlers = useRef({ move, up });
+  handlers.current = { move, up };
+  useEffect(() => {
+    const mm = (e: PointerEvent) => handlers.current.move(e);
+    const mu = (e: PointerEvent) => handlers.current.up(e);
+    const mc = (e: PointerEvent) => handlers.current.up(e, true);
+    window.addEventListener('pointermove', mm);
+    window.addEventListener('pointerup', mu);
+    window.addEventListener('pointercancel', mc);
+    return () => {
+      window.removeEventListener('pointermove', mm);
+      window.removeEventListener('pointerup', mu);
+      window.removeEventListener('pointercancel', mc);
+    };
+  }, []);
 
   return (
     <div className="tlj-board-wrap">
-      <div ref={boardRef} className="tlj-board" onPointerDown={down} onPointerUp={up}
-        onPointerCancel={() => { pointer.current = null; }}
+      <div ref={boardRef} className="tlj-board" onPointerDown={down}
         data-phase={phase} aria-label="甜品炼金 4×4 棋盘" role="application"
         style={{ '--pad': `${BOARD_PADDING}px`, '--gap': `${BOARD_GAP}px`, '--cell': `${cell}px` } as CSSProperties}>
         <div className="tlj-grid" aria-hidden="true">
@@ -223,6 +347,7 @@ export function Board({ state, anim, mode, engine, strength, reduced, hints, run
           })}
         </div>
         <FusionLayer fusions={anim?.fusions ?? []} phase={phase} size={size} spacing={SPACING} sources={sources} />
+        <SnapLayer ref={snapRef} />
         {state.over && !anim && (
           <div className="tlj-over"><strong>炼金台满了</strong><span>撤回一步，或重开一局</span></div>
         )}

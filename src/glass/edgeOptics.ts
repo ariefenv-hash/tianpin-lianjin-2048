@@ -5,7 +5,7 @@
  */
 import { EDGE_REFRACTION } from './contracts';
 
-export interface EdgeOpts { w: number; h: number; dpr: number; strength?: number }
+export interface EdgeOpts { w: number; h: number; dpr: number; strength?: number; dispersion?: number }
 export interface EdgeParams { bezel: number; refraction: number; short: number }
 
 /** 按棋子短边自适应标定（§63 edgeOptics 纯函数） */
@@ -39,7 +39,7 @@ const mapCache = new Map<string, string>();
 const MAX_CACHE = 64;
 
 export function filterKey(o: EdgeOpts, p: EdgeParams): string {
-  return [o.w, o.h, o.dpr, p.bezel, p.refraction].join('_');
+  return [o.w, o.h, o.dpr, p.bezel, p.refraction, (o.dispersion ?? 0).toFixed(2)].join('_');
 }
 
 /** 烘焙 rim 位移图：PNG 头严格 CSS × DPR（零降采样），R/G 编码 x/y 位移，128 中性 */
@@ -116,13 +116,51 @@ export function acquireRimFilter(o: EdgeOpts, p: EdgeParams): string {
   feImage.setAttribute('width', String(o.w)); feImage.setAttribute('height', String(o.h));
   feImage.setAttribute('preserveAspectRatio', 'none');
   feImage.setAttribute('result', 'rimMap');
-  const disp = document.createElementNS(NS, 'feDisplacementMap');
-  disp.setAttribute('in', 'SourceGraphic');
-  disp.setAttribute('in2', 'rimMap');
-  disp.setAttribute('scale', String(p.refraction));
-  disp.setAttribute('xChannelSelector', 'R');
-  disp.setAttribute('yChannelSelector', 'G');
-  filter.append(feImage, disp);
+  filter.append(feImage);
+  const d = Math.max(0, Math.min(0.4, o.dispersion ?? 0));
+  if (d > 0.01) {
+    // 真源 buildFilterTree 口径：R/G/B 三棵 feDisplacementMap + 通道隔离 + arithmetic 合成
+    // alpha 行必须保持 `0 0 0 1 0`，否则 Chromium 把整层当透明丢弃（§51）
+    const iso: Record<string, string> = {
+      R: '1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0',
+      G: '0 0 0 0 0  0 1 0 0 0  0 0 0 0 0  0 0 0 1 0',
+      B: '0 0 0 0 0  0 0 0 0 0  0 0 1 0 0  0 0 0 1 0',
+    };
+    const scales: [string, number][] = [['R', 1 - d], ['G', 1], ['B', 1 + d]];
+    for (const [ch, k] of scales) {
+      const node = document.createElementNS(NS, 'feDisplacementMap');
+      node.setAttribute('in', 'SourceGraphic');
+      node.setAttribute('in2', 'rimMap');
+      node.setAttribute('scale', String(p.refraction * k));
+      node.setAttribute('xChannelSelector', 'R');
+      node.setAttribute('yChannelSelector', 'G');
+      node.setAttribute('data-disp-channel', ch);
+      node.setAttribute('result', `disp${ch}`);
+      filter.appendChild(node);
+      const cm = document.createElementNS(NS, 'feColorMatrix');
+      cm.setAttribute('in', `disp${ch}`);
+      cm.setAttribute('values', iso[ch]);
+      cm.setAttribute('result', `ch${ch}`);
+      filter.appendChild(cm);
+    }
+    const rg = document.createElementNS(NS, 'feComposite');
+    rg.setAttribute('in', 'chR'); rg.setAttribute('in2', 'chG');
+    rg.setAttribute('operator', 'arithmetic'); rg.setAttribute('k2', '1'); rg.setAttribute('k3', '1');
+    rg.setAttribute('result', 'chRG'); filter.appendChild(rg);
+    const rgb = document.createElementNS(NS, 'feComposite');
+    rgb.setAttribute('in', 'chRG'); rgb.setAttribute('in2', 'chB');
+    rgb.setAttribute('operator', 'arithmetic'); rgb.setAttribute('k2', '1'); rgb.setAttribute('k3', '1');
+    filter.appendChild(rgb);
+  } else {
+    const disp = document.createElementNS(NS, 'feDisplacementMap');
+    disp.setAttribute('in', 'SourceGraphic');
+    disp.setAttribute('in2', 'rimMap');
+    disp.setAttribute('scale', String(p.refraction));
+    disp.setAttribute('xChannelSelector', 'R');
+    disp.setAttribute('yChannelSelector', 'G');
+    disp.setAttribute('data-disp-channel', 'G');
+    filter.appendChild(disp);
+  }
   host.appendChild(filter);
   const url = `url(#${id})`;
   registry.set(key, { url, refs: 1, el: filter });
